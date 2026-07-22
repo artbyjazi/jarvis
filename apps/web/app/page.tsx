@@ -8,8 +8,9 @@
  *   left rail   → ambient decoration + clock
  *   background  → circuit traces, brackets, sweep
  */
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import Link from 'next/link';
+import { launchBrowser } from '@/lib/api';
 import { HudProvider, useHud } from '@/lib/hud';
 import { VoiceBridge, useVoice } from '@/lib/voice';
 import { Orb } from '@/components/Orb';
@@ -132,14 +133,50 @@ function TopStatus({
     >
       <Stat label="sidecar" ok={socket === 'connected'} text={socket} />
       <Stat label="voice" ok={state.connected} text={state.connected ? 'live' : 'off'} />
-      <Stat
-        label="browser"
-        ok={state.browser.connected}
-        text={state.browser.connected ? state.browser.title ?? 'connected' : 'offline'}
-      />
+      <BrowserStat connected={state.browser.connected} title={state.browser.title} />
       <Link href="/settings" className="label" style={{ marginLeft: 'auto' }}>
         settings →
       </Link>
+    </div>
+  );
+}
+
+function BrowserStat({ connected, title }: { connected: boolean; title?: string }) {
+  const [busy, setBusy] = useState(false);
+  const launch = async () => {
+    setBusy(true);
+    try {
+      await launchBrowser();
+    } catch {
+      /* surfaced via error toast if the sidecar errors */
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <span className={`dot ${connected ? 'ok' : 'bad'}`} />
+      <span className="label">browser</span>
+      {connected ? (
+        <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{title ?? 'connected'}</span>
+      ) : (
+        <button
+          onClick={launch}
+          disabled={busy}
+          style={{
+            background: 'transparent',
+            color: 'var(--amber)',
+            border: '1px solid var(--border-strong)',
+            padding: '2px 8px',
+            fontSize: 10,
+            letterSpacing: '0.1em',
+            textTransform: 'uppercase',
+          }}
+          title="Launch the dedicated agent Chrome (separate from this browser)"
+        >
+          {busy ? 'launching…' : 'launch chrome'}
+        </button>
+      )}
     </div>
   );
 }

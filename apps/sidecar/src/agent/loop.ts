@@ -17,7 +17,10 @@ import { broadcast } from '../ws.ts';
 import { getConfig } from '../config.ts';
 import { SYSTEM_PROMPT } from './prompt.ts';
 import { TOOLS, runHttpRequest, type PresentResult } from './tools.ts';
+import { BROWSER_TOOLS, runBrowserTool, isBrowserTool } from '../browser/actions.ts';
 import type { RenderPayload } from '@jarvis/shared';
+
+const ALL_TOOLS = [...TOOLS, ...BROWSER_TOOLS];
 
 const MAX_ITERATIONS = 25;
 const MAX_TOKENS = 8192;
@@ -47,7 +50,7 @@ export async function handleAsk(query: string): Promise<void> {
         model: cfg.anthropicModel,
         max_tokens: MAX_TOKENS,
         system: SYSTEM_PROMPT,
-        tools: TOOLS,
+        tools: ALL_TOOLS,
         messages,
       });
     } catch (err) {
@@ -108,6 +111,26 @@ export async function handleAsk(query: string): Promise<void> {
           status: out.startsWith('Error') ? 'failed' : 'done',
         });
         toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: out });
+      } else if (isBrowserTool(tool.name)) {
+        // Browser work → 'acting' state (accent shift in the orb).
+        broadcast({ type: 'agent.state', state: 'acting' });
+        const stepId = `s${stepSeq++}`;
+        const label = browserLabel(tool.name, tool.input);
+        broadcast({ type: 'task.step', id: stepId, label, status: 'running' });
+        const result = await runBrowserTool(tool.name, (tool.input ?? {}) as Record<string, unknown>);
+        broadcast({
+          type: 'task.step',
+          id: stepId,
+          label,
+          status: result.isError ? 'failed' : 'done',
+        });
+        broadcast({ type: 'agent.state', state: 'thinking' });
+        toolResults.push({
+          type: 'tool_result',
+          tool_use_id: tool.id,
+          content: result.content,
+          is_error: result.isError,
+        });
       } else {
         toolResults.push({
           type: 'tool_result',
@@ -145,4 +168,17 @@ function hostOf(url: string): string {
   } catch {
     return url.slice(0, 40);
   }
+}
+
+/** Short human label for a browser tool step, shown in the task strip. */
+function browserLabel(name: string, input: unknown): string {
+  const obj = (input ?? {}) as Record<string, unknown>;
+  const verb = name.replace('browser_', '');
+  if (name === 'browser_navigate' && typeof obj.url === 'string') {
+    return `navigate ${hostOf(obj.url)}`;
+  }
+  if (name === 'browser_tabs' && typeof obj.action === 'string') {
+    return `tabs ${obj.action}`;
+  }
+  return verb;
 }

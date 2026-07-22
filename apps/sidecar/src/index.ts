@@ -12,8 +12,11 @@ import cors from 'cors';
 import { configRouter } from './routes/config.ts';
 import { statusRouter } from './routes/status.ts';
 import { voiceRouter } from './routes/voice.ts';
+import { browserRouter } from './routes/browser.ts';
 import { attachWebSocket, setHelloState, onCommand, broadcast } from './ws.ts';
 import { handleAsk } from './agent/loop.ts';
+import { browser } from './browser/cdp.ts';
+import { getConfig } from './config.ts';
 
 const PORT = Number(process.env.SIDECAR_PORT ?? 8787);
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
@@ -26,11 +29,12 @@ app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.use('/api', configRouter);
 app.use('/api', statusRouter);
 app.use('/api', voiceRouter);
+app.use('/api', browserRouter);
 
 const server = http.createServer(app);
 
-// The browser connection is wired up in M4; until then the UI simply shows "disconnected".
-setHelloState(() => ({ browserConnected: false }));
+// A freshly-connected UI learns the current browser state from the hello event.
+setHelloState(() => ({ browserConnected: browser.connected }));
 
 attachWebSocket(server);
 
@@ -49,4 +53,9 @@ onCommand((cmd) => {
 server.listen(PORT, () => {
   console.log(`[sidecar] HTTP + WS listening on http://localhost:${PORT}`);
   console.log(`[sidecar] CORS origin: ${WEB_ORIGIN}`);
+
+  // Best-effort: attach to an already-running agent Chrome. Silent if none is up.
+  browser
+    .ensureConnected(getConfig().chromeDebugPort)
+    .then((ok) => console.log(`[browser] initial CDP connect: ${ok ? 'connected' : 'not running'}`));
 });

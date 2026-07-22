@@ -28,6 +28,20 @@ export async function getStatus(): Promise<StatusResponse> {
   return res.json();
 }
 
+/** Ask the sidecar to launch the dedicated agent Chrome, then connect over CDP. */
+export async function launchBrowser(): Promise<{ launched: boolean; connected: boolean }> {
+  const res = await fetch(`${SIDECAR_HTTP}/api/browser/launch`, { method: 'POST' });
+  if (!res.ok) throw new Error(`launch failed: ${res.status}`);
+  return res.json();
+}
+
+/** Attempt to (re)connect to an already-running agent Chrome. */
+export async function connectBrowser(): Promise<{ connected: boolean }> {
+  const res = await fetch(`${SIDECAR_HTTP}/api/browser/connect`, { method: 'POST' });
+  if (!res.ok) throw new Error(`connect failed: ${res.status}`);
+  return res.json();
+}
+
 /** Mint a fresh ElevenLabs conversation token (WebRTC). Minted per session start. */
 export async function mintVoiceSession(): Promise<{
   conversationToken: string;
