@@ -11,7 +11,9 @@ import express from 'express';
 import cors from 'cors';
 import { configRouter } from './routes/config.ts';
 import { statusRouter } from './routes/status.ts';
-import { attachWebSocket, setHelloState } from './ws.ts';
+import { voiceRouter } from './routes/voice.ts';
+import { attachWebSocket, setHelloState, onCommand, broadcast } from './ws.ts';
+import { handleAsk } from './agent/loop.ts';
 
 const PORT = Number(process.env.SIDECAR_PORT ?? 8787);
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://localhost:3000';
@@ -23,6 +25,7 @@ app.use(express.json({ limit: '2mb' }));
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.use('/api', configRouter);
 app.use('/api', statusRouter);
+app.use('/api', voiceRouter);
 
 const server = http.createServer(app);
 
@@ -30,6 +33,18 @@ const server = http.createServer(app);
 setHelloState(() => ({ browserConnected: false }));
 
 attachWebSocket(server);
+
+// Route UI commands into the agent loop.
+onCommand((cmd) => {
+  if (cmd.type === 'ask') {
+    handleAsk(cmd.query).catch((err) => {
+      console.error('[agent] handleAsk failed:', err);
+      broadcast({ type: 'error', message: String(err) });
+      broadcast({ type: 'agent.state', state: 'idle' });
+    });
+  }
+  // 'approval.respond' and 'abort' are handled by the agent loop in M3/M5.
+});
 
 server.listen(PORT, () => {
   console.log(`[sidecar] HTTP + WS listening on http://localhost:${PORT}`);

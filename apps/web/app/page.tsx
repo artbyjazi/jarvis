@@ -8,8 +8,10 @@
  *   left rail   → ambient decoration + clock
  *   background  → circuit traces, brackets, sweep
  */
+import { useCallback } from 'react';
 import Link from 'next/link';
 import { HudProvider, useHud } from '@/lib/hud';
+import { VoiceBridge, useVoice } from '@/lib/voice';
 import { Orb } from '@/components/Orb';
 import { Transcript } from '@/components/Transcript';
 import { AnswerSurface } from '@/components/AnswerSurface';
@@ -22,13 +24,23 @@ import { DebugPanel } from '@/components/DebugPanel';
 export default function Page() {
   return (
     <HudProvider>
-      <Hud />
+      <VoiceBridge>
+        <Hud />
+      </VoiceBridge>
     </HudProvider>
   );
 }
 
 function Hud() {
   const { orbState, socket, state } = useHud();
+  const voice = useVoice();
+
+  // Orb amplitude: mic level while listening, output level while speaking.
+  const getAmplitude = useCallback(() => {
+    if (orbState === 'speaking') return voice.getOutputVolume();
+    if (orbState === 'listening') return voice.getInputVolume();
+    return 0;
+  }, [orbState, voice]);
 
   return (
     <>
@@ -60,8 +72,14 @@ function Hud() {
           }}
         >
           <TopStatus socket={socket} state={state} orbState={orbState} />
-          <Orb state={orbState} />
+          <Orb state={orbState} getAmplitude={getAmplitude} />
           <OrbCaption orbState={orbState} />
+          <VoiceControl
+            connected={state.connected}
+            connecting={voice.connecting}
+            onConnect={voice.connect}
+            onDisconnect={voice.disconnect}
+          />
           <ApprovalModal />
         </section>
 
@@ -132,6 +150,57 @@ function Stat({ label, ok, text }: { label: string; ok: boolean; text: string })
       <span className={`dot ${ok ? 'ok' : 'bad'}`} />
       <span className="label">{label}</span>
       <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>{text}</span>
+    </div>
+  );
+}
+
+function VoiceControl({
+  connected,
+  connecting,
+  onConnect,
+  onDisconnect,
+}: {
+  connected: boolean;
+  connecting: boolean;
+  onConnect: () => void;
+  onDisconnect: () => void;
+}) {
+  return (
+    <div style={{ position: 'absolute', bottom: 54, left: 0, right: 0, textAlign: 'center' }}>
+      {connected ? (
+        <button
+          onClick={onDisconnect}
+          style={{
+            background: 'transparent',
+            color: 'var(--text-dim)',
+            border: '1px solid var(--border-strong)',
+            padding: '8px 20px',
+            fontSize: 11,
+            letterSpacing: '0.15em',
+            textTransform: 'uppercase',
+          }}
+        >
+          end session
+        </button>
+      ) : (
+        <button
+          onClick={onConnect}
+          disabled={connecting}
+          style={{
+            background: connecting ? 'transparent' : 'var(--cyan)',
+            color: connecting ? 'var(--cyan)' : '#02181c',
+            border: '1px solid var(--cyan)',
+            padding: '10px 26px',
+            fontSize: 12,
+            fontWeight: 700,
+            letterSpacing: '0.15em',
+            textTransform: 'uppercase',
+            boxShadow: connecting ? 'none' : '0 0 20px var(--cyan-glow)',
+          }}
+        >
+          {connecting ? 'connecting…' : 'connect voice'}
+        </button>
+      )}
     </div>
   );
 }

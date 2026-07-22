@@ -12,6 +12,7 @@ import {
   useReducer,
   useCallback,
   useMemo,
+  useRef,
   type ReactNode,
 } from 'react';
 import { useAgentSocket, type SocketStatus } from './useAgentSocket';
@@ -23,6 +24,12 @@ import type {
   OrbState,
   TaskStepStatus,
 } from '@jarvis/shared';
+
+/** Result of an ask round-trip, returned to the voice layer to be spoken. */
+export interface AskResult {
+  speech: string;
+  render?: RenderPayload;
+}
 
 export interface TranscriptLine {
   id: string;
@@ -208,18 +215,53 @@ interface HudContextValue {
   socket: SocketStatus;
   send: (cmd: ClientCommand) => void;
   dispatch: (action: Action) => void;
+  /** Send a query to the agent and resolve with its answer. Used by the voice ask_agent tool. */
+  ask: (query: string) => Promise<AskResult>;
 }
 
 const HudContext = createContext<HudContextValue | null>(null);
 
+const ASK_TIMEOUT_MS = 90_000;
+
 export function HudProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
 
+  // FIFO of ask() resolvers, settled by incoming 'answer' events (one question at a time
+  // in a voice conversation, so ordering is well-defined).
+  const pendingAsks = useRef<((r: AskResult) => void)[]>([]);
+
   const onEvent = useCallback((event: ServerEvent) => {
+    if (event.type === 'answer') {
+      const resolve = pendingAsks.current.shift();
+      resolve?.({ speech: event.speech, render: event.render });
+    }
     dispatch({ kind: 'server', event });
   }, []);
 
   const { status: socket, send } = useAgentSocket(onEvent);
+
+  const ask = useCallback(
+    (query: string) =>
+      new Promise<AskResult>((resolve) => {
+        let settled = false;
+        const done = (r: AskResult) => {
+          if (settled) return;
+          settled = true;
+          resolve(r);
+        };
+        pendingAsks.current.push(done);
+        send({ type: 'ask', query });
+        // Never let the voice tool hang forever if the sidecar goes silent.
+        setTimeout(
+          () =>
+            done({
+              speech: "Sorry, that took too long and I've stopped. Try again.",
+            }),
+          ASK_TIMEOUT_MS,
+        );
+      }),
+    [send],
+  );
 
   const value = useMemo<HudContextValue>(
     () => ({
@@ -228,8 +270,9 @@ export function HudProvider({ children }: { children: ReactNode }) {
       socket,
       send,
       dispatch,
+      ask,
     }),
-    [state, socket, send],
+    [state, socket, send, ask],
   );
 
   return <HudContext.Provider value={value}>{children}</HudContext.Provider>;
