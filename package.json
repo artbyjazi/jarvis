@@ -1,0 +1,24 @@
+{
+  "name": "jarvis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jarvis-style voice AI agent dashboard — Next.js HUD + Node sidecar + Chrome via CDP",
+  "packageManager": "npm@11.8.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,sidecar -c cyan,magenta \"npm -w @jarvis/web run dev\" \"npm -w @jarvis/sidecar run dev\"",
+    "dev:web": "npm -w @jarvis/web run dev",
+    "dev:sidecar": "npm -w @jarvis/sidecar run dev",
+    "typecheck": "npm -w @jarvis/sidecar run typecheck && npm -w @jarvis/web run typecheck",
+    "chrome": "powershell -ExecutionPolicy Bypass -File scripts/launch-chrome.ps1"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.3"
+  }
+}

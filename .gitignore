@@ -1,0 +1,39 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# next.js
+apps/web/.next/
+apps/web/out/
+.vercel
+
+# build output
+dist/
+build/
+*.tsbuildinfo
+
+# local secrets / runtime state (config lives in ~/.jarvis, but never commit any stray copy)
+.jarvis/
+*.local
+.env
+.env.*
+!.env.example
+
+# logs
+logs/
+*.log
+npm-debug.log*
+
+# action log (agent activity, may contain sensitive page content)
+action-log/
+*.jsonl
+
+# os
+.DS_Store
+Thumbs.db
+
+# editor
+.idea/
+.vscode/*
+!.vscode/extensions.json

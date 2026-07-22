@@ -1,0 +1,144 @@
+/* ----------------------------------------------------------------------------
+   Jarvis HUD theme — cyan on near-black, condensed technical mono.
+   Aesthetic direction from PRD §7: thin arcs, corner brackets, subtle glow on
+   active elements only. Motion discipline: animate only what changed.
+---------------------------------------------------------------------------- */
+
+:root {
+  --bg: #04070a;
+  --bg-panel: rgba(8, 16, 22, 0.72);
+  --bg-panel-solid: #070d12;
+  --grid: rgba(0, 229, 255, 0.045);
+
+  --cyan: #00e5ff;
+  --cyan-dim: #1c6b78;
+  --cyan-faint: rgba(0, 229, 255, 0.12);
+  --cyan-glow: rgba(0, 229, 255, 0.45);
+
+  --amber: #ffb020; /* acting / caution accent */
+  --red: #ff4d5e; /* failure / approval-danger */
+  --green: #37e6a4; /* ok / done */
+
+  --text: #cfe9ee;
+  --text-dim: #6c8b93;
+  --text-faint: #3d565c;
+
+  --border: rgba(0, 229, 255, 0.18);
+  --border-strong: rgba(0, 229, 255, 0.4);
+
+  --mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'Cascadia Code',
+    'Consolas', monospace;
+
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-feature-settings: 'tnum' 1;
+  overflow: hidden;
+}
+
+body {
+  /* Faint circuit grid — decorative, low-contrast, static. */
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+a {
+  color: var(--cyan);
+  text-decoration: none;
+}
+a:hover {
+  text-shadow: 0 0 8px var(--cyan-glow);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--cyan-dim);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Uppercase condensed labels used throughout the HUD. */
+.label {
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+/* Panel with corner brackets. */
+.panel {
+  position: relative;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(6px);
+}
+.panel::before,
+.panel::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
+}
+.panel::before {
+  top: -1px;
+  left: -1px;
+  border-right: none;
+  border-bottom: none;
+}
+.panel::after {
+  bottom: -1px;
+  right: -1px;
+  border-left: none;
+  border-top: none;
+}
+
+/* Status dot. */
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.dot.ok {
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+}
+.dot.warn {
+  background: var(--amber);
+  box-shadow: 0 0 8px var(--amber);
+}
+.dot.bad {
+  background: var(--red);
+}
+
+button {
+  font-family: var(--mono);
+  cursor: pointer;
+}
+
+input,
+select {
+  font-family: var(--mono);
+}
