@@ -134,7 +134,10 @@ function TopStatus({
       <Stat label="sidecar" ok={socket === 'connected'} text={socket} />
       <Stat label="voice" ok={state.connected} text={state.connected ? 'live' : 'off'} />
       <BrowserStat connected={state.browser.connected} title={state.browser.title} />
-      <Link href="/settings" className="label" style={{ marginLeft: 'auto' }}>
+      <Link href="/setup" className="label" style={{ marginLeft: 'auto' }}>
+        setup
+      </Link>
+      <Link href="/settings" className="label">
         settings →
       </Link>
     </div>

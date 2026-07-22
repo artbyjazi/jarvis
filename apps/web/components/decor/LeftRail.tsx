@@ -41,21 +41,32 @@ export function LeftRail() {
         </div>
       </div>
 
-      {/* Ambient concentric rings (decorative) */}
-      <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden>
-        <circle cx="26" cy="26" r="24" fill="none" stroke="var(--cyan-faint)" />
-        <circle cx="26" cy="26" r="16" fill="none" stroke="var(--cyan-faint)" />
-        <circle
-          cx="26"
-          cy="26"
-          r="20"
-          fill="none"
-          stroke="var(--cyan-dim)"
-          strokeWidth="1"
-          strokeDasharray="6 90"
-          style={{ transformOrigin: 'center', animation: 'spin 12s linear infinite' }}
+      {/* Radar sweep (decorative) */}
+      <div style={{ position: 'relative', width: 52, height: 52 }}>
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            borderRadius: '50%',
+            background:
+              'conic-gradient(from 0deg, transparent 0deg, rgba(0,229,255,0.28) 55deg, transparent 80deg)',
+            animation: 'spin 3.5s linear infinite',
+          }}
         />
-      </svg>
+        <svg
+          width="52"
+          height="52"
+          viewBox="0 0 52 52"
+          aria-hidden
+          style={{ position: 'absolute', inset: 0 }}
+        >
+          <circle cx="26" cy="26" r="24" fill="none" stroke="var(--cyan-faint)" />
+          <circle cx="26" cy="26" r="15" fill="none" stroke="var(--cyan-faint)" />
+          <line x1="26" y1="2" x2="26" y2="50" stroke="var(--cyan-faint)" />
+          <line x1="2" y1="26" x2="50" y2="26" stroke="var(--cyan-faint)" />
+          <circle cx="26" cy="26" r="2" fill="var(--cyan-dim)" />
+        </svg>
+      </div>
 
       {/* Slow signal bars (decorative) */}
       <div style={{ display: 'flex', gap: 3, alignItems: 'flex-end', height: 40 }}>
