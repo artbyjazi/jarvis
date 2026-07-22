@@ -14,13 +14,27 @@ import type { DependencyStatus, StatusResponse } from '@jarvis/shared';
 
 export const statusRouter = Router();
 
-async function testElevenLabs(key: string): Promise<DependencyStatus> {
+async function testElevenLabs(key: string, agentId: string): Promise<DependencyStatus> {
   if (!key) return { ok: false, detail: 'No API key configured' };
   try {
-    const res = await fetch('https://api.elevenlabs.io/v1/user', {
+    // Test the EXACT call we make at runtime. This validates the key's Conversational-AI
+    // permission AND the agent id in one shot — and, crucially, does NOT rely on /v1/user,
+    // which returns 401 for keys scoped to Conversational AI only (a common, valid setup).
+    if (agentId) {
+      const url = new URL('https://api.elevenlabs.io/v1/convai/conversation/token');
+      url.searchParams.set('agent_id', agentId);
+      const res = await fetch(url, { headers: { 'xi-api-key': key } });
+      if (res.ok) return { ok: true, detail: 'Key + agent valid' };
+      if (res.status === 401)
+        return { ok: false, detail: 'HTTP 401 — key invalid or missing Conversational AI permission' };
+      if (res.status === 404) return { ok: false, detail: 'Agent not found — check the agent ID' };
+      return { ok: false, detail: `HTTP ${res.status}` };
+    }
+    // No agent id yet: just confirm the key can read the Conversational-AI resource.
+    const res = await fetch('https://api.elevenlabs.io/v1/convai/agents?page_size=1', {
       headers: { 'xi-api-key': key },
     });
-    if (res.ok) return { ok: true, detail: 'Key valid' };
+    if (res.ok) return { ok: true, detail: 'Key valid (add an agent ID next)' };
     return { ok: false, detail: `HTTP ${res.status}` };
   } catch (err) {
     return { ok: false, detail: String(err) };
@@ -58,7 +72,7 @@ async function testChrome(port: number): Promise<DependencyStatus> {
 statusRouter.get('/status', async (_req, res) => {
   const cfg = getConfig();
   const [elevenLabs, anthropic, chrome] = await Promise.all([
-    testElevenLabs(cfg.elevenLabsApiKey),
+    testElevenLabs(cfg.elevenLabsApiKey, cfg.elevenLabsAgentId),
     testAnthropic(cfg.anthropicApiKey),
     testChrome(cfg.chromeDebugPort),
   ]);

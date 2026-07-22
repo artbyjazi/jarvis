@@ -45,12 +45,15 @@ Write-Host "  binary : $chrome"
 Write-Host "  port   : $Port"
 Write-Host "  profile: $UserDataDir"
 
-& $chrome `
-  "--remote-debugging-port=$Port" `
-  "--user-data-dir=$UserDataDir" `
-  "--no-first-run" `
-  "--no-default-browser-check" `
-  "--new-window" `
+# Start-Process launches Chrome and returns immediately (non-blocking) so this script
+# doesn't tie up the terminal.
+Start-Process -FilePath $chrome -ArgumentList @(
+  "--remote-debugging-port=$Port",
+  "--user-data-dir=$UserDataDir",
+  "--no-first-run",
+  "--no-default-browser-check",
+  "--new-window",
   "about:blank"
+)
 
 Write-Host "Agent Chrome started. Sign into your accounts in THIS window once." -ForegroundColor Green

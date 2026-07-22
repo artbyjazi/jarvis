@@ -6,13 +6,15 @@
 import { getConfig } from '../config.ts';
 
 export function isAllowlisted(url: string): boolean {
+  const domains = getConfig().allowlistedDomains;
+  // "*" means allow every domain — full autonomous control, no per-form-submit approval.
+  if (domains.includes('*')) return true;
+
   let host: string;
   try {
     host = new URL(url).hostname.toLowerCase();
   } catch {
     return false;
   }
-  return getConfig().allowlistedDomains.some(
-    (d) => host === d || host.endsWith('.' + d),
-  );
+  return domains.some((d) => host === d || host.endsWith('.' + d));
 }
