@@ -27,7 +27,12 @@ export default function Settings() {
   const [anthKey, setAnthKey] = useState('');
   const [model, setModel] = useState('');
   const [port, setPort] = useState('9222');
+  const [chromeDir, setChromeDir] = useState('');
   const [domains, setDomains] = useState('');
+  const [userContext, setUserContext] = useState('');
+  const [mcpServers, setMcpServers] = useState<
+    { name: string; url: string; authToken: string; hasAuth: boolean }[]
+  >([]);
 
   const load = useCallback(async () => {
     try {
@@ -36,7 +41,12 @@ export default function Settings() {
       setElAgent(c.elevenLabsAgentId);
       setModel(c.anthropicModel);
       setPort(String(c.chromeDebugPort));
+      setChromeDir(c.chromeUserDataDir);
       setDomains(c.allowlistedDomains.join('\n'));
+      setUserContext(c.userContext);
+      setMcpServers(
+        c.mcpServers.map((s) => ({ name: s.name, url: s.url, authToken: '', hasAuth: s.hasAuth })),
+      );
     } catch (e) {
       setMsg(`Could not reach sidecar: ${String(e)}`);
     }
@@ -56,10 +66,19 @@ export default function Settings() {
         anthropicApiKey: anthKey || undefined,
         anthropicModel: model,
         chromeDebugPort: Number(port) || 9222,
+        chromeUserDataDir: chromeDir,
+        userContext,
         allowlistedDomains: domains
           .split('\n')
           .map((d) => d.trim())
           .filter(Boolean),
+        mcpServers: mcpServers
+          .filter((s) => s.name.trim() && s.url.trim())
+          .map((s) => ({
+            name: s.name.trim(),
+            url: s.url.trim(),
+            authToken: s.authToken || undefined,
+          })),
       });
       setCfg(updated);
       setElKey('');
@@ -70,6 +89,13 @@ export default function Settings() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const updateMcp = (
+    i: number,
+    patch: Partial<{ name: string; url: string; authToken: string }>,
+  ) => {
+    setMcpServers((arr) => arr.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   };
 
   const onTest = async () => {
@@ -99,6 +125,9 @@ export default function Settings() {
         </h1>
         <Link href="/" className="label">
           ← back to hud
+        </Link>
+        <Link href="/setup" className="label" style={{ marginLeft: 'auto' }}>
+          setup guide →
         </Link>
       </div>
 
@@ -153,8 +182,38 @@ export default function Settings() {
         </Field>
 
         <Field
+          label="Chrome profile directory"
+          hint="The agent's dedicated, persistent Chrome profile — sign into your accounts here once. Blank = ~/.jarvis-chrome. This can't be your normal Chrome profile (Chrome blocks automation on the default profile)."
+        >
+          <input
+            type="text"
+            placeholder="~/.jarvis-chrome (default)"
+            value={chromeDir}
+            onChange={(e) => setChromeDir(e.target.value)}
+            style={inputStyle}
+          />
+        </Field>
+
+        <Field
+          label="Additional context"
+          hint="Anything the agent should always know — who you are, your accounts and handles, preferences, how you like answers. Added to every request."
+        >
+          <textarea
+            rows={5}
+            placeholder={
+              'e.g. My name is Jad. My main email is me@example.com.\n' +
+              'My Instagram is @jad. When I say "the dashboard" I mean vercel.com.\n' +
+              'Prefer short, direct answers.'
+            }
+            value={userContext}
+            onChange={(e) => setUserContext(e.target.value)}
+            style={{ ...inputStyle, resize: 'vertical' }}
+          />
+        </Field>
+
+        <Field
           label="Allowlisted domains"
-          hint="One per line. Empty = agent is read-only everywhere until you approve each write."
+          hint="One per line. Empty = every form submit needs approval. A single line with * = allow ALL domains (full autonomous control — no auto-approval on form submits)."
         >
           <textarea
             rows={4}
@@ -164,6 +223,63 @@ export default function Settings() {
             style={{ ...inputStyle, resize: 'vertical' }}
           />
         </Field>
+
+        <div style={{ display: 'grid', gap: 8 }}>
+          <span className="label">MCP connections</span>
+          <span style={{ fontSize: 10, color: 'var(--text-faint)' }}>
+            Connect any app that exposes a remote MCP server (Notion, Linear, GitHub, your own
+            data). Claude reaches these tools directly. Paste the server URL and, if it needs one,
+            an auth token.
+          </span>
+
+          {mcpServers.map((s, i) => (
+            <div
+              key={i}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '150px 1fr 150px 32px',
+                gap: 8,
+                alignItems: 'center',
+              }}
+            >
+              <input
+                placeholder="name (e.g. notion)"
+                value={s.name}
+                onChange={(e) => updateMcp(i, { name: e.target.value })}
+                style={inputStyle}
+              />
+              <input
+                placeholder="https://mcp.example.com/mcp"
+                value={s.url}
+                onChange={(e) => updateMcp(i, { url: e.target.value })}
+                style={inputStyle}
+              />
+              <input
+                type="password"
+                placeholder={s.hasAuth ? '•••• (set)' : 'auth token (optional)'}
+                value={s.authToken}
+                onChange={(e) => updateMcp(i, { authToken: e.target.value })}
+                style={inputStyle}
+              />
+              <button
+                onClick={() => setMcpServers((arr) => arr.filter((_, j) => j !== i))}
+                style={{ ...ghostBtn, padding: '8px 0' }}
+                title="remove"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+
+          <button
+            onClick={() =>
+              setMcpServers((arr) => [...arr, { name: '', url: '', authToken: '', hasAuth: false }])
+            }
+            style={{ ...ghostBtn, justifySelf: 'start' }}
+          >
+            + add MCP server
+          </button>
+        </div>
 
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <button onClick={onSave} disabled={saving} style={primaryBtn}>

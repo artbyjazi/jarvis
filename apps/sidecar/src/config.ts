@@ -27,13 +27,22 @@ import {
 const CONFIG_DIR = join(homedir(), '.jarvis');
 const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 
+const McpServerSchema = z.object({
+  name: z.string(),
+  url: z.string(),
+  authToken: z.string().default(''),
+});
+
 const ConfigSchema = z.object({
   elevenLabsApiKey: z.string().default(''),
   elevenLabsAgentId: z.string().default(''),
   anthropicApiKey: z.string().default(''),
   anthropicModel: z.string().default(DEFAULT_ANTHROPIC_MODEL),
   chromeDebugPort: z.number().int().positive().default(DEFAULT_CHROME_PORT),
+  chromeUserDataDir: z.string().default(''),
   allowlistedDomains: z.array(z.string()).default([]),
+  mcpServers: z.array(McpServerSchema).default([]),
+  userContext: z.string().default(''),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
@@ -94,10 +103,31 @@ export function updateConfig(patch: ConfigUpdate): PublicConfig {
   if (patch.chromeDebugPort !== undefined) {
     next.chromeDebugPort = patch.chromeDebugPort;
   }
+  if (patch.chromeUserDataDir !== undefined) {
+    next.chromeUserDataDir = patch.chromeUserDataDir.trim();
+  }
+  if (patch.userContext !== undefined) {
+    next.userContext = patch.userContext;
+  }
   if (patch.allowlistedDomains !== undefined) {
     next.allowlistedDomains = patch.allowlistedDomains
       .map((d) => d.trim().toLowerCase())
       .filter(Boolean);
+  }
+  if (patch.mcpServers !== undefined) {
+    // Full replace. A blank authToken preserves the existing token for the same-named server
+    // (so the UI's write-only token field doesn't wipe secrets on unrelated edits).
+    next.mcpServers = patch.mcpServers
+      .filter((s) => s.name.trim() && s.url.trim())
+      .map((s) => {
+        const token = (s.authToken ?? '').trim();
+        const prior = current.mcpServers.find((p) => p.name === s.name.trim());
+        return {
+          name: s.name.trim(),
+          url: s.url.trim(),
+          authToken: token || prior?.authToken || '',
+        };
+      });
   }
 
   persist(next);
@@ -125,7 +155,14 @@ export function toPublic(cfg: Config = load()): PublicConfig {
     },
     anthropicModel: cfg.anthropicModel,
     chromeDebugPort: cfg.chromeDebugPort,
+    chromeUserDataDir: cfg.chromeUserDataDir,
     allowlistedDomains: cfg.allowlistedDomains,
+    mcpServers: cfg.mcpServers.map((s) => ({
+      name: s.name,
+      url: s.url,
+      hasAuth: s.authToken !== '',
+    })),
+    userContext: cfg.userContext,
   };
 }
 

@@ -41,6 +41,13 @@ export async function handleAsk(query: string): Promise<void> {
   }
 
   const client = new Anthropic({ apiKey: cfg.anthropicApiKey });
+
+  // Fold the user's own context into the system prompt so Claude knows about them and their
+  // systems (who they are, preferences, accounts, quirks). Wrapped so it reads as data.
+  const system = cfg.userContext.trim()
+    ? `${SYSTEM_PROMPT}\n\n<user_context>\n${cfg.userContext.trim()}\n</user_context>`
+    : SYSTEM_PROMPT;
+
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: query }];
 
   broadcast({ type: 'agent.state', state: 'thinking' });
@@ -48,18 +55,28 @@ export async function handleAsk(query: string): Promise<void> {
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     let response: Anthropic.Message;
     try {
-      response = await client.messages.create({
-        model: cfg.anthropicModel,
-        max_tokens: MAX_TOKENS,
-        system: SYSTEM_PROMPT,
-        tools: ALL_TOOLS,
-        messages,
-      });
+      response = await createMessage(
+        client,
+        {
+          model: cfg.anthropicModel,
+          max_tokens: MAX_TOKENS,
+          system,
+          tools: ALL_TOOLS,
+          messages,
+        },
+        cfg.mcpServers,
+      );
     } catch (err) {
       broadcast({ type: 'error', message: `Claude request failed: ${String(err)}` });
       broadcast({ type: 'answer', speech: 'Something went wrong while I was thinking.' });
       broadcast({ type: 'agent.state', state: 'idle' });
       return;
+    }
+
+    // Server-side tool loops (MCP connector) can pause mid-turn; resume by re-sending.
+    if (response.stop_reason === 'pause_turn') {
+      messages.push({ role: 'assistant', content: response.content });
+      continue;
     }
 
     const toolUses = response.content.filter(
@@ -180,6 +197,37 @@ export async function handleAsk(query: string): Promise<void> {
     type: 'answer',
     speech: "I hit my step limit before finishing. Try narrowing the request.",
   });
+}
+
+/**
+ * Call Claude. When the user has configured MCP servers, use the beta MCP connector so Claude
+ * can reach their remote MCP tools (Notion, Linear, their own data, …) — executed server-side
+ * by Anthropic. Otherwise use the plain Messages API.
+ */
+async function createMessage(
+  client: Anthropic,
+  base: Anthropic.MessageCreateParamsNonStreaming,
+  mcpServers: { name: string; url: string; authToken: string }[],
+): Promise<Anthropic.Message> {
+  if (mcpServers.length === 0) {
+    return client.messages.create(base);
+  }
+  const params = {
+    ...base,
+    tools: [
+      ...(base.tools ?? []),
+      ...mcpServers.map((s) => ({ type: 'mcp_toolset', mcp_server_name: s.name })),
+    ],
+    mcp_servers: mcpServers.map((s) => ({
+      type: 'url',
+      url: s.url,
+      name: s.name,
+      ...(s.authToken ? { authorization_token: s.authToken } : {}),
+    })),
+    betas: ['mcp-client-2025-11-20'],
+  };
+  // Beta params/response are structurally compatible with the non-beta types we use downstream.
+  return (await client.beta.messages.create(params as never)) as unknown as Anthropic.Message;
 }
 
 function parsePresentResult(input: unknown): PresentResult {

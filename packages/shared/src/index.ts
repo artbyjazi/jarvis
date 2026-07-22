@@ -74,6 +74,21 @@ export interface DependencyStatus {
   detail?: string;
 }
 
+/** A remote MCP server the agent can reach (Notion, Linear, your own data, etc.). */
+export interface McpServerInput {
+  name: string;
+  url: string;
+  /** Optional bearer/OAuth token. Write-only in the UI. */
+  authToken?: string;
+}
+
+/** Browser-safe view of an MCP server — the token is never returned, only whether one is set. */
+export interface McpServerPublic {
+  name: string;
+  url: string;
+  hasAuth: boolean;
+}
+
 /**
  * Safe, browser-facing view of the sidecar config. Secrets are represented only by a
  * `configured` boolean and a masked preview (e.g. "sk-…4f2a"); the raw value never leaves
@@ -85,7 +100,12 @@ export interface PublicConfig {
   anthropicApiKey: { configured: boolean; masked?: string };
   anthropicModel: string;
   chromeDebugPort: number;
+  /** Where the agent's dedicated Chrome profile lives. Empty = default (~/.jarvis-chrome). */
+  chromeUserDataDir: string;
   allowlistedDomains: string[];
+  mcpServers: McpServerPublic[];
+  /** Free-text context the user gives the agent (about them, their systems, preferences). */
+  userContext: string;
 }
 
 /** Body accepted by the config-update endpoint. All fields optional (partial update). */
@@ -95,7 +115,10 @@ export interface ConfigUpdate {
   anthropicApiKey?: string;
   anthropicModel?: string;
   chromeDebugPort?: number;
+  chromeUserDataDir?: string;
   allowlistedDomains?: string[];
+  mcpServers?: McpServerInput[];
+  userContext?: string;
 }
 
 /** Response of GET /api/status — connection tests for all three dependencies. */
