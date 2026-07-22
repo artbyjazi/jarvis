@@ -15,6 +15,7 @@ import { voiceRouter } from './routes/voice.ts';
 import { browserRouter } from './routes/browser.ts';
 import { attachWebSocket, setHelloState, onCommand, broadcast } from './ws.ts';
 import { handleAsk } from './agent/loop.ts';
+import { resolveApproval } from './agent/approval.ts';
 import { browser } from './browser/cdp.ts';
 import { getConfig } from './config.ts';
 
@@ -46,8 +47,10 @@ onCommand((cmd) => {
       broadcast({ type: 'error', message: String(err) });
       broadcast({ type: 'agent.state', state: 'idle' });
     });
+  } else if (cmd.type === 'approval.respond') {
+    resolveApproval(cmd.id, cmd.approved);
   }
-  // 'approval.respond' and 'abort' are handled by the agent loop in M3/M5.
+  // 'abort' is a Phase-1 stretch; the 25-iteration cap bounds runaway loops for now.
 });
 
 server.listen(PORT, () => {

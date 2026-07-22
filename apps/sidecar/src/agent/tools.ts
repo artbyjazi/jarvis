@@ -32,6 +32,21 @@ export const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'request_approval',
+    description:
+      'Ask the user to approve an IRREVERSIBLE action before doing it: a payment, sending a message or email, deleting, publishing, or posting publicly. This BLOCKS until they answer. Call it first, then proceed only if approved.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        action_description: {
+          type: 'string',
+          description: 'Plain-language description of exactly what you are about to do.',
+        },
+      },
+      required: ['action_description'],
+    },
+  },
+  {
     name: 'present_result',
     description:
       'Finish the task. Call this exactly once, last. "speech" is the short spoken answer (no URLs/IDs). "render" carries anything visual — links, code, tables, long identifiers — shown on screen.',

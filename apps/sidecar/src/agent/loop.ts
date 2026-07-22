@@ -18,6 +18,8 @@ import { getConfig } from '../config.ts';
 import { SYSTEM_PROMPT } from './prompt.ts';
 import { TOOLS, runHttpRequest, type PresentResult } from './tools.ts';
 import { BROWSER_TOOLS, runBrowserTool, isBrowserTool } from '../browser/actions.ts';
+import { requestApproval } from './approval.ts';
+import { logAction } from '../safety/actionlog.ts';
 import type { RenderPayload } from '@jarvis/shared';
 
 const ALL_TOOLS = [...TOOLS, ...BROWSER_TOOLS];
@@ -68,6 +70,7 @@ export async function handleAsk(query: string): Promise<void> {
     const present = toolUses.find((t) => t.name === 'present_result');
     if (present) {
       const result = parsePresentResult(present.input);
+      logAction({ tool: 'present_result', args: { speech: result.speech }, result: 'presented' });
       broadcast({ type: 'agent.state', state: 'idle' });
       broadcast({ type: 'answer', speech: result.speech, render: result.render });
       return;
@@ -110,7 +113,27 @@ export async function handleAsk(query: string): Promise<void> {
           label,
           status: out.startsWith('Error') ? 'failed' : 'done',
         });
+        logAction({ tool: 'http_request', args: input, result: out });
         toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: out });
+      } else if (tool.name === 'request_approval') {
+        const desc =
+          typeof (tool.input as Record<string, unknown>)?.action_description === 'string'
+            ? String((tool.input as Record<string, unknown>).action_description)
+            : 'an action';
+        const stepId = `s${stepSeq++}`;
+        broadcast({ type: 'task.step', id: stepId, label: 'awaiting approval', status: 'running' });
+        const approved = await requestApproval(desc);
+        broadcast({
+          type: 'task.step',
+          id: stepId,
+          label: approved ? 'approved' : 'denied',
+          status: approved ? 'done' : 'failed',
+        });
+        const content = approved
+          ? 'APPROVED — you may proceed.'
+          : 'DENIED — do not proceed with this action.';
+        logAction({ tool: 'request_approval', args: tool.input, result: content, approved });
+        toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content });
       } else if (isBrowserTool(tool.name)) {
         // Browser work → 'acting' state (accent shift in the orb).
         broadcast({ type: 'agent.state', state: 'acting' });
@@ -125,6 +148,12 @@ export async function handleAsk(query: string): Promise<void> {
           status: result.isError ? 'failed' : 'done',
         });
         broadcast({ type: 'agent.state', state: 'thinking' });
+        logAction({
+          tool: tool.name,
+          args: tool.input,
+          result: typeof result.content === 'string' ? result.content : '[image/blocks]',
+          approved: result.approved,
+        });
         toolResults.push({
           type: 'tool_result',
           tool_use_id: tool.id,

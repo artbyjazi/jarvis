@@ -10,6 +10,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { getConfig } from '../config.ts';
 import { browser } from './cdp.ts';
+import { isAllowlisted } from '../safety/allowlist.ts';
+import { requestApproval } from '../agent/approval.ts';
 
 export const BROWSER_TOOLS: Anthropic.Tool[] = [
   {
@@ -70,11 +72,37 @@ export const BROWSER_TOOLS: Anthropic.Tool[] = [
       },
     },
   },
+  {
+    name: 'browser_click',
+    description:
+      'Click an element by its ref (from the latest browser_snapshot, e.g. "e6"). For irreversible clicks (pay, send, delete, publish), call request_approval first.',
+    input_schema: {
+      type: 'object',
+      properties: { ref: { type: 'string', description: 'Element ref like "e6".' } },
+      required: ['ref'],
+    },
+  },
+  {
+    name: 'browser_type',
+    description:
+      'Type text into an element by its ref (from the latest browser_snapshot). Set submit=true to press Enter after. Submitting a form on a domain that is not allowlisted requires user approval.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string' },
+        text: { type: 'string' },
+        submit: { type: 'boolean', description: 'Press Enter after typing (submit).' },
+      },
+      required: ['ref', 'text'],
+    },
+  },
 ];
 
 export interface BrowserToolResult {
   content: string | Array<Anthropic.TextBlockParam | Anthropic.ImageBlockParam>;
   isError?: boolean;
+  /** Set when the action passed through the approval gate. */
+  approved?: boolean;
 }
 
 const NOT_RUNNING =
@@ -167,11 +195,53 @@ export async function runBrowserTool(
         return { content: `Waited ${timeout}ms.` };
       }
 
+      case 'browser_click': {
+        const ref = String(input.ref);
+        await page!.locator(`aria-ref=${ref}`).click({ timeout: 10_000 });
+        await browser.emitState();
+        return { content: `Clicked ${ref}.` };
+      }
+
+      case 'browser_type': {
+        const ref = String(input.ref);
+        const text = String(input.text ?? '');
+        const submit = input.submit === true;
+
+        // Safety gate: submitting a form on a non-allowlisted domain needs approval.
+        if (submit && !isAllowlisted(page!.url())) {
+          const approved = await requestApproval(
+            `Submit a form on ${hostOf(page!.url())} — type "${text.slice(0, 60)}" and press Enter?`,
+          );
+          if (!approved) {
+            return { content: 'User denied the form submission.', isError: true, approved: false };
+          }
+          const loc = page!.locator(`aria-ref=${ref}`);
+          await loc.fill(text, { timeout: 10_000 });
+          await loc.press('Enter');
+          await browser.emitState();
+          return { content: `Typed and submitted in ${ref} (approved).`, approved: true };
+        }
+
+        const loc = page!.locator(`aria-ref=${ref}`);
+        await loc.fill(text, { timeout: 10_000 });
+        if (submit) await loc.press('Enter');
+        await browser.emitState();
+        return { content: submit ? `Typed and submitted in ${ref}.` : `Typed into ${ref}.` };
+      }
+
       default:
         return { content: `Unknown browser tool "${name}".`, isError: true };
     }
   } catch (err) {
     return { content: `Browser tool "${name}" failed: ${String(err)}`, isError: true };
+  }
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url.slice(0, 40);
   }
 }
 

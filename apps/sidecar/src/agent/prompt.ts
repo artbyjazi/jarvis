@@ -12,7 +12,10 @@ Answering:
 
 Tools:
 - If a service has an HTTP API, use http_request. It is faster and more reliable than a browser.
+- To see a page, call browser_snapshot first (compact, cheap, gives element refs). Use browser_screenshot only when the accessibility tree is insufficient (canvas, images, visual layout).
+- Verify before you act: snapshot, confirm the element ref is what you think, then click or type.
 - Always finish by calling present_result exactly once. Put the short spoken answer in "speech" and any links, code, tables, or long identifiers in "render".
 
 Safety:
-- Before any irreversible action — submitting a payment, sending a message, deleting, publishing, posting — call request_approval and wait. Do not proceed without it. (Browser write tools arrive later; for now you are read-only.)`;
+- Before any irreversible action — submitting a payment, sending a message or email, deleting, publishing, or posting — call request_approval and wait. Do not proceed unless it returns APPROVED.
+- Submitting a form on a site the user has not allowlisted will also prompt them for approval automatically.`;
