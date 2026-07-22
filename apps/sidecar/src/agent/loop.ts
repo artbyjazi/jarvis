@@ -1,36 +1,148 @@
 /**
- * Agent loop entrypoint.
+ * Agent loop — the standard Anthropic tool-use loop (PRD §4).
  *
- * M2: a canned responder that emits the real event sequence (agent.state → task.step →
- * answer) so the whole voice pipeline — ask_agent → WS 'ask' → here → 'answer' → spoken —
- * is exercised end-to-end. M3 replaces the body of `handleAsk` with the Anthropic tool-use
- * loop; the event contract and the two-channel (speech/render) answer stay identical.
+ * 1. Receive the query from ask_agent.
+ * 2. Call Claude with the tool registry + conversation so far.
+ * 3. Execute any tool_use blocks, append tool_result, loop.
+ * 4. When Claude calls present_result (or answers in plain text), emit the answer and stop.
+ * 5. Emit events to the UI at every step.
+ *
+ * Capped at MAX_ITERATIONS to prevent runaway sessions. Model is read from config so it can
+ * be switched (cost-conscious default: claude-sonnet-5). `thinking`, sampling params, and
+ * output_config are deliberately omitted — they have model-specific 400s, and omitting keeps
+ * the loop valid across whatever model is configured.
  */
+import Anthropic from '@anthropic-ai/sdk';
 import { broadcast } from '../ws.ts';
+import { getConfig } from '../config.ts';
+import { SYSTEM_PROMPT } from './prompt.ts';
+import { TOOLS, runHttpRequest, type PresentResult } from './tools.ts';
+import type { RenderPayload } from '@jarvis/shared';
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const MAX_ITERATIONS = 25;
+const MAX_TOKENS = 8192;
+
+let stepSeq = 0;
 
 export async function handleAsk(query: string): Promise<void> {
+  const cfg = getConfig();
+  if (!cfg.anthropicApiKey) {
+    broadcast({ type: 'error', message: 'Anthropic API key not configured' });
+    broadcast({
+      type: 'answer',
+      speech: "I can't think yet — my Anthropic key isn't set. Add it in settings.",
+    });
+    return;
+  }
+
+  const client = new Anthropic({ apiKey: cfg.anthropicApiKey });
+  const messages: Anthropic.MessageParam[] = [{ role: 'user', content: query }];
+
   broadcast({ type: 'agent.state', state: 'thinking' });
-  broadcast({ type: 'task.step', id: 'm2-1', label: 'receiving request', status: 'running' });
-  await sleep(400);
-  broadcast({ type: 'task.step', id: 'm2-1', label: 'receiving request', status: 'done' });
 
-  const speech =
-    "Voice link is live and I heard you. My reasoning core comes online in the next build step — for now this is a canned reply.";
+  for (let i = 0; i < MAX_ITERATIONS; i++) {
+    let response: Anthropic.Message;
+    try {
+      response = await client.messages.create({
+        model: cfg.anthropicModel,
+        max_tokens: MAX_TOKENS,
+        system: SYSTEM_PROMPT,
+        tools: TOOLS,
+        messages,
+      });
+    } catch (err) {
+      broadcast({ type: 'error', message: `Claude request failed: ${String(err)}` });
+      broadcast({ type: 'answer', speech: 'Something went wrong while I was thinking.' });
+      broadcast({ type: 'agent.state', state: 'idle' });
+      return;
+    }
 
+    const toolUses = response.content.filter(
+      (b): b is Anthropic.ToolUseBlock => b.type === 'tool_use',
+    );
+
+    // Terminal: Claude called present_result.
+    const present = toolUses.find((t) => t.name === 'present_result');
+    if (present) {
+      const result = parsePresentResult(present.input);
+      broadcast({ type: 'agent.state', state: 'idle' });
+      broadcast({ type: 'answer', speech: result.speech, render: result.render });
+      return;
+    }
+
+    // No tools → Claude answered in plain text. Use it as the spoken answer.
+    if (toolUses.length === 0) {
+      const text = response.content
+        .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+        .map((b) => b.text)
+        .join(' ')
+        .trim();
+      broadcast({ type: 'agent.state', state: 'idle' });
+      broadcast({
+        type: 'answer',
+        speech: text || "I don't have an answer for that.",
+      });
+      return;
+    }
+
+    // Execute tool calls and gather results.
+    messages.push({ role: 'assistant', content: response.content });
+    const toolResults: Anthropic.ToolResultBlockParam[] = [];
+
+    for (const tool of toolUses) {
+      if (tool.name === 'http_request') {
+        const input = tool.input as {
+          method: string;
+          url: string;
+          headers?: Record<string, string>;
+          body?: string;
+        };
+        const stepId = `s${stepSeq++}`;
+        const label = `${input.method} ${hostOf(input.url)}`;
+        broadcast({ type: 'task.step', id: stepId, label, status: 'running' });
+        const out = await runHttpRequest(input);
+        broadcast({
+          type: 'task.step',
+          id: stepId,
+          label,
+          status: out.startsWith('Error') ? 'failed' : 'done',
+        });
+        toolResults.push({ type: 'tool_result', tool_use_id: tool.id, content: out });
+      } else {
+        toolResults.push({
+          type: 'tool_result',
+          tool_use_id: tool.id,
+          content: `Unknown tool "${tool.name}".`,
+          is_error: true,
+        });
+      }
+    }
+
+    messages.push({ role: 'user', content: toolResults });
+  }
+
+  // Cap hit.
+  broadcast({ type: 'task.aborted', reason: 'reached 25-step limit' });
+  broadcast({ type: 'agent.state', state: 'idle' });
   broadcast({
     type: 'answer',
-    speech,
-    render: {
-      title: 'Voice pipeline · M2',
-      markdown:
-        'You said: **' +
-        query.slice(0, 240) +
-        '**\n\nThe full agent loop (Claude + tools) arrives in M3. This confirms the round-trip: ' +
-        'voice → ask_agent → sidecar → answer → spoken.',
-    },
+    speech: "I hit my step limit before finishing. Try narrowing the request.",
   });
+}
 
-  broadcast({ type: 'agent.state', state: 'idle' });
+function parsePresentResult(input: unknown): PresentResult {
+  const obj = (input ?? {}) as Record<string, unknown>;
+  const speech = typeof obj.speech === 'string' ? obj.speech : 'Done.';
+  const render = obj.render && typeof obj.render === 'object'
+    ? (obj.render as RenderPayload)
+    : undefined;
+  return { speech, render };
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url.slice(0, 40);
+  }
 }
